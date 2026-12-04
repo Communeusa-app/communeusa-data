@@ -104,35 +104,68 @@ def main() -> int:
             if hist:
                 show("history record", hist[0], 1200)
 
-    # Find a matter that was actually voted on, and print its roll call. A history row names the meeting
-    # (MatterHistoryEventId); the meeting's agenda items link back to the matter and carry the votes.
-    voted = get(c, "matters", {"$top": 40, "$orderby": "MatterPassedDate desc",
-                                "$filter": "MatterPassedDate ne null"})
-    done = False
-    for m in (voted or [])[:8]:
+    # --- Pass 2: council members, council bills, and where votes live -----------------------------------
+    recs = get(c, "officerecords", {"$filter": "OfficeRecordBodyId eq 138", "$orderby": "OfficeRecordStartDate desc", "$top": 25})
+    if recs:
+        show("office record sample", recs[0], 900)
+        log.info("Most recent City Council office records:")
+        for r in recs:
+            log.info("    person=%s title=%s start=%s end=%s",
+                     r.get("OfficeRecordFullName"), r.get("OfficeRecordTitle"),
+                     (r.get("OfficeRecordStartDate") or "")[:10], (r.get("OfficeRecordEndDate") or "")[:10])
+
+    types = get(c, "mattertypes")
+    if types:
+        log.info("Matter types: %s", [(t.get("MatterTypeId"), t.get("MatterTypeName")) for t in types])
+
+    bills = get(c, "matters", {"$top": 5, "$orderby": "MatterIntroDate desc",
+                               "$filter": "MatterTypeName eq 'Council Bill (CB)'"})
+    for m in bills or []:
         mid = m.get("MatterId")
+        sp = get(c, f"matters/{mid}/sponsors") or []
         hist = get(c, f"matters/{mid}/histories") or []
-        for h in hist:
-            if h.get("MatterHistoryRollCallFlag") != 1 or not h.get("MatterHistoryEventId"):
-                continue
-            items = get(c, f"events/{h['MatterHistoryEventId']}/eventitems") or []
-            item = next((i for i in items if i.get("EventItemMatterId") == mid), None)
-            if not item:
-                continue
-            log.info("---- roll call for %s (%s) at event %s, item %s ----",
-                     mid, m.get("MatterFile"), h["MatterHistoryEventId"], item.get("EventItemId"))
-            votes = get(c, f"eventitems/{item['EventItemId']}/votes")
-            if votes:
-                log.info("%d votes:", len(votes))
+        log.info("COUNCIL BILL %s | %s | status=%s | body=%s | passed=%s | sponsors=%s | %d history rows | %s",
+                 m.get("MatterFile"), (m.get("MatterIntroDate") or "")[:10], m.get("MatterStatusName"),
+                 m.get("MatterBodyName"), (m.get("MatterPassedDate") or "")[:10],
+                 [x.get("MatterSponsorName") for x in sp], len(hist), (m.get("MatterTitle") or "")[:80])
+        for h in hist[:3]:
+            show("  history row", h, 1500)
+
+    # Housing legislation, to see how it is labelled.
+    housing = get(c, "matters", {"$top": 5, "$orderby": "MatterIntroDate desc",
+                                 "$filter": "substringof('housing', MatterTitle) eq true"})
+    for m in housing or []:
+        log.info("HOUSING %s | %s | %s | %s | %s", m.get("MatterFile"), (m.get("MatterIntroDate") or "")[:10],
+                 m.get("MatterTypeName"), m.get("MatterStatusName"), (m.get("MatterTitle") or "")[:90])
+
+    # Votes: look at the most recent City Council meetings and their agenda items.
+    events = get(c, "events", {"$filter": "EventBodyId eq 138 and EventDate lt datetime'2026-12-05'",
+                               "$orderby": "EventDate desc", "$top": 4})
+    found_votes = False
+    for ev in events or []:
+        log.info("EVENT %s | %s | %s | agenda status=%s minutes status=%s",
+                 ev.get("EventId"), (ev.get("EventDate") or "")[:10], ev.get("EventBodyName"),
+                 ev.get("EventAgendaStatusName"), ev.get("EventMinutesStatusName"))
+        items = get(c, f"events/{ev['EventId']}/eventitems") or []
+        log.info("    %d agenda items", len(items))
+        if items:
+            show("    event item sample", items[0], 1500)
+        for it in items:
+            if it.get("EventItemRollCallFlag") == 1 and it.get("EventItemMatterId"):
+                votes = get(c, f"eventitems/{it['EventItemId']}/votes") or []
+                log.info("    ROLL CALL item %s matter %s (%s) passed=%s: %d votes",
+                         it.get("EventItemId"), it.get("EventItemMatterId"), it.get("EventItemMatterFile"),
+                         it.get("EventItemPassedFlagName"), len(votes))
                 for v in votes:
-                    log.info("    %s: %s", v.get("VotePersonName"), v.get("VoteValueName"))
-                show("vote record", votes[0], 800)
-                done = True
-                break
-        if done:
+                    log.info("        %s: %s", v.get("VotePersonName"), v.get("VoteValueName"))
+                if votes:
+                    show("    vote record", votes[0], 900)
+                    found_votes = True
+                    break
+        if found_votes:
             break
-    if not done:
-        log.warning("Did not find a matter with a readable roll call in the 8 most recently passed.")
+    if not found_votes:
+        log.warning("No roll call votes found in the last 4 council meetings.")
 
     log.info("=== discovery done, nothing written ===")
     return 0
