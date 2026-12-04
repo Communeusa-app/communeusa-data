@@ -1,0 +1,33 @@
+name: Sync city legislation
+
+# Council bills, ordinances and resolutions, their sponsors, and member votes, from a city's Legistar API.
+# Run after the add_city_legislation migration. Starts with Seattle.
+on:
+  schedule:
+    - cron: "43 10 * * 4"   # Thursdays 10:43 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Show counts and sample rows without saving"
+        type: boolean
+        default: true
+
+concurrency:
+  group: sync-city-legislation
+  cancel-in-progress: false
+
+jobs:
+  legislation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Fetch legislation, sponsors and votes
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="--dry-run"; fi
+          python agents/city-legislation-sync.py $ARGS
