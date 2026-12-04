@@ -60,7 +60,8 @@ def find_governor(sb) -> dict | None:
     return rows[0]
 
 
-def fetch_actions(api_key: str) -> list[dict]:
+def fetch_actions(api_key: str) -> tuple[list[dict], bool]:
+    """Returns (actions, complete). complete is False when Open States errored out early."""
     headers = {"X-API-KEY": api_key}
     found: list[dict] = []
     for page in range(1, PAGES + 1):
@@ -79,8 +80,8 @@ def fetch_actions(api_key: str) -> list[dict]:
         try:
             resp.raise_for_status()
         except Exception as exc:
-            log.warning("Open States page %d error: %s", page, exc)
-            break
+            log.error("Open States page %d error: %s", page, exc)
+            return found, False
         data = resp.json()
         bills = data.get("results", [])
         if not bills:
@@ -104,7 +105,7 @@ def fetch_actions(api_key: str) -> list[dict]:
         if page >= max_page:
             break
         time.sleep(PAUSE)
-    return found
+    return found, True
 
 
 def main() -> int:
@@ -117,7 +118,7 @@ def main() -> int:
         return 1
     log.info("Governor: %s (%s)", gov["official_name"], gov["office_title"])
 
-    actions = fetch_actions(os.environ["OPENSTATES_API_KEY"])
+    actions, complete = fetch_actions(os.environ["OPENSTATES_API_KEY"])
     unique = {(a["bill_name"], a["action"], a["action_date"]): a for a in actions if a["bill_name"]}
     rows = [{**a, "official_id": gov["id"]} for a in unique.values()]
     counts: dict[str, int] = {}
@@ -129,11 +130,14 @@ def main() -> int:
 
     if args.dry_run:
         log.info("=== dry run, nothing written ===")
-        return 0
+        return 0 if complete else 1
     for i in range(0, len(rows), 200):
         sb.table("executive_actions").upsert(
             rows[i:i + 200], on_conflict="official_id,bill_name,action,action_date").execute()
     log.info("=== saved %d rows ===", len(rows))
+    if not complete:
+        log.error("Open States stopped early (rate limit?), so this run is PARTIAL. Re-run later; rows already saved are safe.")
+        return 1
     return 0
 
 
