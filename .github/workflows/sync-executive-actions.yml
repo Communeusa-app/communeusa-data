@@ -1,0 +1,33 @@
+name: Sync executive actions
+
+# Bills the governor signed or vetoed (Open States bill actions). Run after the executive_actions migration.
+on:
+  schedule:
+    - cron: "17 9 * * 3"    # Wednesdays 09:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Show counts and sample rows without saving"
+        type: boolean
+        default: true
+
+concurrency:
+  group: sync-executive-actions
+  cancel-in-progress: false
+
+jobs:
+  actions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      OPENSTATES_API_KEY: ${{ secrets.OPENSTATES_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Fetch governor actions
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="--dry-run"; fi
+          python agents/executive-actions-sync.py $ARGS
