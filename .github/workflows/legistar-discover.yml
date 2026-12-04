@@ -10,6 +10,11 @@ on:
         type: string
         default: "seattle"
 
+      only_votes:
+        description: "Only look for how members voted (short log)"
+        type: boolean
+        default: true
+
 jobs:
   discover:
     runs-on: ubuntu-latest
@@ -21,4 +26,7 @@ jobs:
           python-version: "3.12"
       - run: pip install requests
       - name: Explore Legistar
-        run: python agents/legistar-discover.py --client "${{ inputs.client }}"
+        run: |
+          ARGS=""
+          if [ "${{ inputs.only_votes }}" = "true" ]; then ARGS="--only votes"; fi
+          python agents/legistar-discover.py --client "${{ inputs.client }}" $ARGS

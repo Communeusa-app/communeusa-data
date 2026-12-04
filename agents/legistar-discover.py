@@ -51,12 +51,55 @@ def show(label: str, obj, limit: int = 1800) -> None:
     log.info("%s:\n%s%s", label, text[:limit], "\n... (truncated)" if len(text) > limit else "")
 
 
+def probe_votes(c: str) -> int:
+    """Where does Seattle keep how each member voted? Looks at every history row of recently decided bills,
+    then asks the votes endpoint directly for agenda items, ignoring the roll-call flag."""
+    decided = get(c, "matters", {"$top": 6, "$orderby": "MatterPassedDate desc",
+                                  "$filter": "MatterPassedDate ne null and (MatterTypeName eq 'Ordinance (Ord)' or MatterTypeName eq 'Council Bill (CB)' or MatterTypeName eq 'Resolution (Res)')"}) or []
+    for m in decided:
+        mid = m.get("MatterId")
+        log.info("==== %s | %s | status=%s | passed=%s | %s", m.get("MatterFile"), m.get("MatterTypeName"),
+                 m.get("MatterStatusName"), (m.get("MatterPassedDate") or "")[:10], (m.get("MatterTitle") or "")[:70])
+        hist = get(c, f"matters/{mid}/histories") or []
+        for h in hist:
+            log.info("    %s | %s | %s | passed=%s | rollcall=%s | tally=%s | mover=%s | event=%s",
+                     (h.get("MatterHistoryActionDate") or "")[:10], h.get("MatterHistoryActionBodyName"),
+                     h.get("MatterHistoryActionName"), h.get("MatterHistoryPassedFlagName"),
+                     h.get("MatterHistoryRollCallFlag"), h.get("MatterHistoryTally"),
+                     h.get("MatterHistoryMoverName"), h.get("MatterHistoryEventId"))
+        tried = 0
+        for h in hist:
+            ev = h.get("MatterHistoryEventId")
+            if not ev or tried >= 2:
+                continue
+            items = get(c, f"events/{ev}/eventitems") or []
+            item = next((i for i in items if i.get("EventItemMatterId") == mid), None)
+            if not item:
+                log.info("    event %s has no agenda item for this matter", ev)
+                continue
+            tried += 1
+            log.info("    event item %s: passed=%s rollcall=%s tally=%s",
+                     item.get("EventItemId"), item.get("EventItemPassedFlagName"),
+                     item.get("EventItemRollCallFlag"), item.get("EventItemTally"))
+            votes = get(c, f"eventitems/{item['EventItemId']}/votes") or []
+            log.info("    votes endpoint returned %d rows", len(votes))
+            for v in votes:
+                log.info("        %s: %s", v.get("VotePersonName"), v.get("VoteValueName"))
+            if votes:
+                show("    vote record", votes[0], 700)
+    log.info("=== vote probe done, nothing written ===")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--only", choices=["votes"], default=None, help="run just the vote probe")
     ap.add_argument("--client", default="seattle")
     ap.add_argument("--matters", type=int, default=6)
     args = ap.parse_args()
     c = args.client
+    if args.only == "votes":
+        return probe_votes(c)
 
     bodies = get(c, "bodies")
     if bodies is None:
