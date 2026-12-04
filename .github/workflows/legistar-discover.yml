@@ -1,0 +1,24 @@
+name: Legistar discovery
+
+# Read-only. Prints what a city's Legistar API returns so the real sync can be built from real field names.
+# Writes nothing and uses no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      client:
+        description: "Legistar client name (the part after /v1/ in the API URL)"
+        type: string
+        default: "seattle"
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Explore Legistar
+        run: python agents/legistar-discover.py --client "${{ inputs.client }}"
