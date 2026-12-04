@@ -43,6 +43,8 @@ SINCE = os.environ.get("LEGISTAR_SINCE", "2025-01-01")
 PAUSE = float(os.environ.get("LEGISTAR_PAUSE", "0.4"))
 TYPES = ["Council Bill (CB)", "Ordinance (Ord)", "Resolution (Res)"]
 PAGE = 500
+PLACEHOLDER_SPONSORS = {"no sponsor required", "none"}
+SKIP_VOTE_VALUES = {"NonMember-NV"}   # listed on the roll but not a member of that body; carries no information
 
 _session = requests.Session()
 _session.headers["Accept"] = "application/json"
@@ -163,7 +165,7 @@ def main() -> int:
             continue
         for s in sp:
             nm = (s.get("MatterSponsorName") or "").strip()
-            if nm:
+            if nm and nm.lower() not in PLACEHOLDER_SPONSORS:
                 oid = match(nm)
                 if not oid:
                     unmatched[nm] = unmatched.get(nm, 0) + 1
@@ -181,7 +183,7 @@ def main() -> int:
                 continue
             for v in api(f"eventitems/{item['EventItemId']}/votes") or []:
                 nm = (v.get("VotePersonName") or "").strip()
-                if not nm:
+                if not nm or (v.get("VoteValueName") or "") in SKIP_VOTE_VALUES:
                     continue
                 oid = match(nm)
                 if not oid:
