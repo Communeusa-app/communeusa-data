@@ -1,0 +1,17 @@
+name: District to county discovery
+
+# Read-only. Prints how Census relationship files map congressional and state legislative districts to counties.
+on:
+  workflow_dispatch:
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python agents/district-county-discover.py
