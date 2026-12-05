@@ -218,11 +218,16 @@ def main() -> int:
             ids[row["matter_id"]] = row["id"]
 
     def attach(rows: list[dict], table: str, conflict: str) -> int:
-        out = []
+        keys = conflict.split(",")
+        unique: dict[tuple, dict] = {}
         for r in rows:
             lid = ids.get(r.pop("matter_id"))
             if lid:
-                out.append({**r, "legislation_id": lid})
+                row = {**r, "legislation_id": lid}
+                unique[tuple(row[k] for k in keys)] = row     # one row per conflict key; Postgres rejects repeats in a batch
+        if len(unique) < len(rows):
+            log.info("%s: dropped %d repeated rows", table, len(rows) - len(unique))
+        out = list(unique.values())
         for i in range(0, len(out), 200):
             sb.table(table).upsert(out[i:i + 200], on_conflict=conflict).execute()
         return len(out)
