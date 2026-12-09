@@ -1,0 +1,18 @@
+name: Committees discovery
+
+# Read-only. Prints committee membership from federal, Washington state and Seattle sources so the real sync
+# can be built from verified fields. Writes nothing and uses no secrets.
+on:
+  workflow_dispatch:
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - run: python agents/committees-discover.py
