@@ -1,0 +1,34 @@
+name: Sync legislator sponsorships
+
+# Bills each Washington state legislator sponsored or co-sponsored (Open States). Run after the
+# add_bill_sponsorships migration. Uses Open States quota, so do not run it alongside other Open States syncs.
+on:
+  schedule:
+    - cron: "27 11 * * 5"   # Fridays 11:27 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Show counts and sample rows without saving"
+        type: boolean
+        default: true
+
+concurrency:
+  group: openstates-syncs
+  cancel-in-progress: false
+
+jobs:
+  sponsorships:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      OPENSTATES_API_KEY: ${{ secrets.OPENSTATES_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Fetch sponsorships
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="--dry-run"; fi
+          python agents/legislator-sponsorships-sync.py $ARGS
