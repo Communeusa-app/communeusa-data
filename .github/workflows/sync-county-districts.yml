@@ -1,0 +1,27 @@
+name: Sync county districts
+
+# Which congressional and state legislative districts overlap each county (Census relationship files).
+# Run after the add_county_districts migration. Districts change rarely, so this has no schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Show the mapping without saving"
+        type: boolean
+        default: true
+
+jobs:
+  districts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Map districts to counties
+        run: |
+          ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="--dry-run"; fi
+          python agents/county-districts-sync.py $ARGS
