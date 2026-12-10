@@ -18,6 +18,8 @@ import json
 import logging
 import sys
 
+import time
+
 import requests
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-8s  %(message)s")
@@ -26,14 +28,21 @@ log = logging.getLogger(__name__)
 CL = "https://unitedstates.github.io/congress-legislators/"
 WSL = "https://wslwebservices.leg.wa.gov/CommitteeService.asmx/"
 LEGISTAR = "https://webapi.legistar.com/v1/seattle"
+USER_AGENT = "CommuneUSA/1.0 (nonpartisan civic data; https://communeusa.com)"
 
 
 def get(url: str, params: dict | None = None, as_json: bool = False):
-    try:
-        r = requests.get(url, params=params, timeout=90)
-    except requests.RequestException as exc:
-        log.warning("GET %s failed: %s", url, exc)
-        return None
+    r = None
+    for attempt in range(4):
+        try:
+            r = requests.get(url, params=params, timeout=90, headers={"User-Agent": USER_AGENT})
+        except requests.RequestException as exc:
+            log.warning("GET %s failed: %s", url, exc)
+            return None
+        if r.status_code != 403:
+            break
+        log.warning("GET %s -> HTTP 403, waiting before retry %d", url, attempt + 1)
+        time.sleep(15 * (attempt + 1))
     log.info("GET %s %s -> HTTP %d (%d bytes)", url, params or "", r.status_code, len(r.content))
     if r.status_code != 200:
         log.warning("    body: %s", r.text[:200])

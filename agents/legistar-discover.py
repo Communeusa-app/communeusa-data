@@ -23,18 +23,26 @@ import time
 import requests
 
 BASE = "https://webapi.legistar.com/v1"
+USER_AGENT = "CommuneUSA/1.0 (nonpartisan civic data; https://communeusa.com)"
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-8s %(message)s")
 log = logging.getLogger("legistar-discover")
 
 
 def get(client: str, path: str, params: dict | None = None):
     url = f"{BASE}/{client}/{path}"
-    try:
-        resp = requests.get(url, params=params, timeout=60, headers={"Accept": "application/json"})
-    except Exception as exc:
-        log.error("GET %s failed: %s", path, exc)
-        return None
-    log.info("GET /%s %s -> HTTP %d", path, params or "", resp.status_code)
+    resp = None
+    for attempt in range(4):
+        try:
+            resp = requests.get(url, params=params, timeout=60,
+                                headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+        except Exception as exc:
+            log.error("GET %s failed: %s", path, exc)
+            return None
+        log.info("GET /%s %s -> HTTP %d", path, params or "", resp.status_code)
+        if resp.status_code != 403:
+            break
+        log.warning("    403, waiting before retry %d", attempt + 1)
+        time.sleep(15 * (attempt + 1))
     if resp.status_code != 200:
         log.error("    body: %s", resp.text[:300])
         return None
