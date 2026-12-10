@@ -94,15 +94,25 @@ def fetch_bills(api_key: str) -> tuple[list[dict], bool]:
     out: list[dict] = []
     for page in range(1, PAGES + 1):
         resp = None
-        for attempt in range(4):
-            resp = requests.get(f"{BASE}/bills", headers=headers, timeout=60, params={
-                "jurisdiction": "wa", "session": SESSION, "include": "sponsorships",
-                "per_page": PER_PAGE, "page": page})
-            if resp.status_code != 429:
+        for attempt in range(5):
+            try:
+                resp = requests.get(f"{BASE}/bills", headers=headers, timeout=60, params={
+                    "jurisdiction": "wa", "session": SESSION, "include": "sponsorships",
+                    "per_page": PER_PAGE, "page": page})
+            except requests.RequestException as exc:
+                log.warning("Open States page %d request failed (%s), retry %d", page, exc, attempt + 1)
+                resp = None
+                time.sleep(15 * (attempt + 1))
+                continue
+            if resp.status_code != 429 and resp.status_code < 500:
                 break
+            # rate limited (429) or a server hiccup (5xx): wait and ask for the same page again
             wait = 30 * (attempt + 1)
-            log.info("Open States asked us to slow down (HTTP 429), waiting %ds", wait)
+            log.info("Open States answered HTTP %d for page %d, waiting %ds (retry %d)", resp.status_code, page, wait, attempt + 1)
             time.sleep(wait)
+        if resp is None:
+            log.error("Open States page %d never answered", page)
+            return out, False
         try:
             resp.raise_for_status()
         except Exception as exc:
