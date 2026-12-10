@@ -46,12 +46,14 @@ PAGE = 500
 PLACEHOLDER_SPONSORS = {"no sponsor required", "none"}
 SKIP_VOTE_VALUES = {"NonMember-NV"}   # listed on the roll but not a member of that body; carries no information
 
+USER_AGENT = "CommuneUSA/1.0 (nonpartisan civic data; https://communeusa.com)"
 _session = requests.Session()
 _session.headers["Accept"] = "application/json"
+_session.headers["User-Agent"] = USER_AGENT
 
 
 def api(path: str, params: dict | None = None) -> list | None:
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             r = _session.get(f"{BASE}/{CLIENT}/{path}", params=params, timeout=60)
         except requests.RequestException as exc:
@@ -64,8 +66,10 @@ def api(path: str, params: dict | None = None) -> list | None:
                 return r.json()
             except ValueError:
                 return None
-        if r.status_code in (429, 500, 502, 503):
-            time.sleep(10 * (attempt + 1))
+        if r.status_code in (403, 429, 500, 502, 503):
+            # Legistar's front door sometimes answers 403 for a moment; wait and ask again before giving up
+            log.warning("GET %s -> HTTP %d, retry %d", path, r.status_code, attempt + 1)
+            time.sleep(15 * (attempt + 1))
             continue
         log.warning("GET %s -> HTTP %d", path, r.status_code)
         return None
