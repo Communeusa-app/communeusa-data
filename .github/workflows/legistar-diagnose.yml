@@ -1,0 +1,45 @@
+name: Legistar diagnose
+
+# Read-only. Records exactly what Legistar's front door answers to this runner, so a block can be
+# understood and, if needed, described accurately to the city or the vendor. Sends only plain,
+# honestly identified requests. Writes nothing and needs no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      client:
+        description: "Legistar client to test"
+        default: seattle
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Runner address and DNS
+        run: |
+          echo "runner public address: $(curl -s -m 15 https://api.ipify.org || echo unknown)"
+          echo "--- webapi.legistar.com resolves to:"
+          getent hosts webapi.legistar.com || true
+          curl --version | head -1
+      - name: Probe Legistar
+        env:
+          CLIENT: ${{ inputs.client }}
+        run: |
+          UA="CommuneUSA/1.0 (nonpartisan civic data; https://communeusa.com)"
+          probe () {
+            label="$1"; shift
+            echo; echo "=== $label"
+            code=$(curl -s -m 30 -o /tmp/body -D /tmp/hdr -w '%{http_code}' "$@" || true)
+            echo "status: $code"
+            grep -i -E '^(server|via|x-cache|x-akamai|x-served-by|content-type|retry-after|cf-ray|x-request-id|x-ms-request-id)' /tmp/hdr || true
+            echo "body (first 300 chars): $(head -c 300 /tmp/body | tr '\n' ' ')"
+          }
+          for round in 1 2 3; do
+            echo; echo "################ round $round ($(date -u +%H:%M:%S) UTC)"
+            probe "api bodies, our User-Agent"       -H "User-Agent: $UA" -H "Accept: application/json" "https://webapi.legistar.com/v1/$CLIENT/bodies?\$top=1"
+            probe "api bodies, curl's own User-Agent" -H "Accept: application/json" "https://webapi.legistar.com/v1/$CLIENT/bodies?\$top=1"
+            probe "api matters, our User-Agent"      -H "User-Agent: $UA" -H "Accept: application/json" "https://webapi.legistar.com/v1/$CLIENT/matters?\$top=1"
+            probe "api root"                          -H "User-Agent: $UA" "https://webapi.legistar.com/"
+            probe "public website (calendar page)"    -H "User-Agent: $UA" "https://$CLIENT.legistar.com/Calendar.aspx"
+            sleep 45
+          done
