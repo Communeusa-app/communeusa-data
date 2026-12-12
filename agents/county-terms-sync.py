@@ -44,6 +44,7 @@ TERM_YEARS = 4
 PARTY_MAP = {
     "democratic": "Democratic", "democrat": "Democratic",
     "republican": "Republican", "g.o.p.": "Republican", "republican-gop": "Republican", "gop": "Republican",
+    "no party preference": "No party preference",
     "independent": "Independent", "independent party": "Independent",
     "libertarian": "Libertarian", "green": "Green", "green party": "Green",
 }
@@ -162,7 +163,7 @@ def main() -> int:
             if not exact:
                 needs_review.append(f'{county}: {o["official_name"]} ({o["office_title"]}) party {ballot_party!r} '
                                     f'filled from {latest["year"]} race "{latest["office_name"]}" on a looser name match ({latest["name"]})')
-        elif ballot_party and stored_party and stored_party != ballot_party:
+        elif ballot_party and ballot_party != "No party preference" and stored_party and stored_party != ballot_party:
             # The certified ballot is the primary source, so it wins over an unverified old value, but
             # only for an exact name match. A looser match is reported for a person to check and is
             # never written. Every correction is listed so it can be verified against the source.
