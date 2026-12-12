@@ -42,8 +42,8 @@ SOURCE_URL = "https://results.vote.wa.gov/"
 TERM_YEARS = 4
 # Ballot party label (as stored on candidates) -> label used on official profiles. Anything else is skipped.
 PARTY_MAP = {
-    "democratic": "Democrat", "democrat": "Democrat",
-    "republican": "Republican",
+    "democratic": "Democratic", "democrat": "Democratic",
+    "republican": "Republican", "g.o.p.": "Republican", "republican-gop": "Republican", "gop": "Republican",
     "independent": "Independent", "independent party": "Independent",
     "libertarian": "Libertarian", "green": "Green", "green party": "Green",
 }
@@ -154,9 +154,14 @@ def main() -> int:
 
         ballot_party = PARTY_MAP.get(latest["party"].lower())
         stored_party = (o.get("party") or "").strip()
-        if ballot_party and not stored_party and exact:
+        if ballot_party and not stored_party:
+            # A looser match (nickname, middle name) is unique within this county and office type, so it is
+            # safe to fill an empty party, but it is listed so a person can check it against the source.
             change["party"] = ballot_party
             filled_party += 1
+            if not exact:
+                needs_review.append(f'{county}: {o["official_name"]} ({o["office_title"]}) party {ballot_party!r} '
+                                    f'filled from {latest["year"]} race "{latest["office_name"]}" on a looser name match ({latest["name"]})')
         elif ballot_party and stored_party and stored_party != ballot_party:
             # The certified ballot is the primary source, so it wins over an unverified old value, but
             # only for an exact name match. A looser match is reported for a person to check and is
