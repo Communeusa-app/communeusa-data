@@ -460,13 +460,22 @@ def rows_from_json(data: dict) -> list[dict]:
 def county_rows(rows: list[dict]) -> list[dict]:
     """Keep county and city contests from an AllCounties file and label each with its county."""
     out = []
+    dropped: dict[str, int] = {}
     for r in rows:
-        if (r.get("JurisdictionName") or "").strip() not in ("County", "City/Town"):
+        jur = (r.get("JurisdictionName") or "").strip()
+        # Some counties file their commissioner contests under the district type ('COMMISSIONER DISTRICT ALL
+        # COUNTY') instead of 'County'. Those are the county's own commissioner seats, so keep them.
+        own_districts = re.match(r"commissioner district|county commission", jur, re.I) is not None
+        if jur not in ("County", "City/Town") and not own_districts:
+            dropped[jur] = dropped.get(jur, 0) + 1
             continue
         county = (r.get("County") or "").strip()
         if not county:
             continue
         out.append({**r, "JurisdictionName": f"{county} County"})
+    if dropped:
+        top = sorted(dropped.items(), key=lambda kv: -kv[1])[:12]
+        log.info("County file rows skipped by jurisdiction type: %s", "; ".join(f"{k or '(blank)'} x{v}" for k, v in top))
     return out
 
 
