@@ -463,9 +463,9 @@ def county_rows(rows: list[dict]) -> list[dict]:
     dropped: dict[str, int] = {}
     for r in rows:
         jur = (r.get("JurisdictionName") or "").strip()
-        # Some counties file their commissioner contests under the district type ('COMMISSIONER DISTRICT ALL
-        # COUNTY') instead of 'County'. Those are the county's own commissioner seats, so keep them.
-        own_districts = re.match(r"commissioner district|county commission", jur, re.I) is not None
+        # Some counties file their commissioner contests under the type 'Commissioner' (65 rows in the Nov 2024
+        # file, 216 in the Aug primary) or a 'COMMISSIONER DISTRICT ...' name instead of 'County'. Those are the county's own commissioner seats, so keep them.
+        own_districts = re.match(r"commissioners?$|commissioner district|county commission", jur, re.I) is not None
         if jur not in ("County", "City/Town") and not own_districts:
             dropped[jur] = dropped.get(jur, 0) + 1
             continue
