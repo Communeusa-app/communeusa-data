@@ -127,7 +127,7 @@ def main() -> int:
             "class": office_class(e["office_name"]),
         })
 
-    updates, term_rows, no_win, corrections, needs_review = [], [], [], [], []
+    updates, term_rows, no_win, corrections, needs_review, loose_fills = [], [], [], [], [], []
     filled_party = fixed_terms = labelled_elected = 0
     for o in officials:
         key = name_key(o["official_name"])
@@ -161,7 +161,7 @@ def main() -> int:
             change["party"] = ballot_party
             filled_party += 1
             if not exact:
-                needs_review.append(f'{county}: {o["official_name"]} ({o["office_title"]}) party {ballot_party!r} '
+                loose_fills.append(f'{county}: {o["official_name"]} ({o["office_title"]}) party {ballot_party!r} '
                                     f'filled from {latest["year"]} race "{latest["office_name"]}" on a looser name match ({latest["name"]})')
         elif ballot_party and ballot_party != "No party preference" and stored_party and stored_party != ballot_party:
             # The certified ballot is the primary source, so it wins over an unverified old value, but
@@ -205,6 +205,8 @@ def main() -> int:
              len(officials) - len(no_win), filled_party, fixed_terms, len(term_rows), labelled_elected)
     for c in corrections:
         log.warning("PARTY CORRECTED: %s", c)
+    for r in loose_fills:
+        log.warning("PARTY FILLED ON LOOSER NAME MATCH (will be written): %s", r)
     for r in needs_review:
         log.warning("PARTY NEEDS REVIEW (not changed): %s", r)
     log.info("%d officials with no winning race in our data (left unchanged), for example:", len(no_win))
