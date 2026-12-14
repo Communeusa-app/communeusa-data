@@ -354,7 +354,12 @@ def sync_city_officials(
                 changes[field] = new_val
 
         if not db_row.get("is_active", True):
-            changes["is_active"] = True
+            # MRSC lists some people who have left (Seattle, for one), so a listing alone is not proof
+            # that someone is in office. Never bring an inactive row back automatically.
+            log.info(
+                "[%s] REVIEW  city  %-30s  —  %s  (%s)  is inactive in our data but MRSC lists them; not reactivated",
+                now, city_name, api_row["official_name"], api_row["office_title"],
+            )
 
         if changes:
             if not DRY_RUN:
@@ -371,11 +376,11 @@ def sync_city_officials(
     # ── FLAG INACTIVE ─────────────────────────────────────────────────────────
     for key, db_row in existing.items():
         if key not in incoming and db_row.get("is_active", True):
-            if not DRY_RUN:
-                supabase.table("officials").update({"is_active": False}).eq("id", db_row["id"]).execute()
+            # MRSC is slower than the ballot box: it dropped Seattle's newly sworn-in District 5
+            # councilmember. Report who it no longer lists and leave the row as it is.
             official_name, office_title = key
             log.info(
-                "[%s] INACTIVE city  %-30s  —  %s  (%s)",
+                "[%s] REVIEW  city  %-30s  —  %s  (%s)  is no longer listed by MRSC; left active",
                 now, city_name, official_name, office_title,
             )
             flagged += 1
