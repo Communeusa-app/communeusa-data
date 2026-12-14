@@ -22,6 +22,7 @@ Prerequisites:
     Run migrations/add_municipalities.sql in Supabase before the first run.
 """
 
+import argparse
 import json
 import logging
 import provenance
@@ -54,6 +55,7 @@ MRSC_PROFILES_URL  = "https://mrsc.org/research-tools/washington-city-and-town-p
 MRSC_OFFICIALS_URL = (
     "https://mrsc.org/research-tools/washington-city-and-town-profiles/city-officials"
 )
+DRY_RUN = False  # set by --dry-run: read and report only, no database writes
 REQUEST_DELAY = 1.0  # seconds between HTTP requests — be polite to MRSC
 
 HEADERS = {
@@ -214,6 +216,18 @@ def upsert_municipality(
         "official_website": clean(mrsc_row.get("Website")),
     }
 
+    if DRY_RUN:
+        found = (
+            supabase.table("municipalities")
+            .select("id")
+            .eq("mrsc_city_id", city_id)
+            .limit(1)
+            .execute()
+        )
+        if not found.data:
+            raise RuntimeError(f"dry run: municipality mrsc_city_id={city_id} not in the database")
+        return found.data[0]["id"]
+
     res = (
         supabase.table("municipalities")
         .upsert(payload, on_conflict="mrsc_city_id")
@@ -296,6 +310,15 @@ def sync_city_officials(
             "email":         clean(row.get("Email")),
         }
 
+    if DRY_RUN:
+        with_phone = sum(1 for r in incoming.values() if r["phone"])
+        with_email = sum(1 for r in incoming.values() if r["email"])
+        log.info(
+            "[dry run] %s: %d MRSC rows, %d with phone, %d with email; columns seen: %s",
+            city_name, len(incoming), with_phone, with_email,
+            ", ".join(sorted(mrsc_officials[0].keys())) if mrsc_officials else "none",
+        )
+
     inserted = updated = flagged = 0
 
     # ── INSERT or UPDATE ──────────────────────────────────────────────────────
@@ -314,7 +337,8 @@ def sync_city_officials(
                 "is_active":       True,
                 **provenance.fields("mrsc"),
             }
-            supabase.table("officials").insert(payload).execute()
+            if not DRY_RUN:
+                supabase.table("officials").insert(payload).execute()
             log.info(
                 "[%s] INSERT  city  %-30s  —  %s  (%s)",
                 now, city_name, api_row["official_name"], api_row["office_title"],
@@ -333,19 +357,22 @@ def sync_city_officials(
             changes["is_active"] = True
 
         if changes:
-            supabase.table("officials").update(changes).eq("id", db_row["id"]).execute()
+            if not DRY_RUN:
+                supabase.table("officials").update(changes).eq("id", db_row["id"]).execute()
             log.info(
                 "[%s] UPDATE  city  %-30s  —  %s  —  %s",
                 now, city_name, api_row["official_name"], changes,
             )
             updated += 1
 
-    provenance.stamp(supabase, [existing[k]["id"] for k in incoming if k in existing], "mrsc")
+    if not DRY_RUN:
+        provenance.stamp(supabase, [existing[k]["id"] for k in incoming if k in existing], "mrsc")
 
     # ── FLAG INACTIVE ─────────────────────────────────────────────────────────
     for key, db_row in existing.items():
         if key not in incoming and db_row.get("is_active", True):
-            supabase.table("officials").update({"is_active": False}).eq("id", db_row["id"]).execute()
+            if not DRY_RUN:
+                supabase.table("officials").update({"is_active": False}).eq("id", db_row["id"]).execute()
             official_name, office_title = key
             log.info(
                 "[%s] INACTIVE city  %-30s  —  %s  (%s)",
@@ -359,6 +386,10 @@ def sync_city_officials(
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 def main() -> None:
+    global DRY_RUN
+    parser = argparse.ArgumentParser(description="Sync Washington city officials from MRSC")
+    parser.add_argument("--dry-run", action="store_true", help="read and report only; write nothing")
+    DRY_RUN = parser.parse_args().dry_run
     supabase_url = os.environ.get("SUPABASE_URL")
     supabase_key = os.environ.get("SUPABASE_SERVICE_KEY")
 
@@ -371,7 +402,7 @@ def main() -> None:
     if missing:
         sys.exit(f"ERROR: missing environment variables: {', '.join(missing)}")
 
-    log.info("=== CommuneUSA city-sync starting ===")
+    log.info("=== CommuneUSA city-sync starting%s ===", " (DRY RUN, no writes)" if DRY_RUN else "")
 
     supabase: Client = create_client(supabase_url, supabase_key)
     wa_id      = get_wa_state_id(supabase)
